@@ -3,7 +3,12 @@ from __future__ import annotations
 
 from typing import Any
 
+# 派生资料模块：参与存储，但不作为独立业务模块出现在概览和模块计数里。
+DERIVED_MODULES = {"trend_gap_sheet"}
+
 SEED_ROWS: dict[str, list[dict[str, Any]]] = {
+    # 趋势资料空窗单是种群普查的派生资料，初始为空，不预置历史评估的空窗单。
+    "trend_gap_sheet": [],
     "species_register": [{'id': 1,
   'status': '待登记',
   'pending': True,

@@ -37,17 +37,34 @@
       <button class="btn ghost" data-testid="reset" type="button" @click="resetFilters">重置条件</button>
     </form>
 
+    <form v-if="meta.actionInputs?.length" class="action-params" data-testid="action-params" @submit.prevent>
+      <strong>动作参数</strong>
+      <label v-for="input in meta.actionInputs" :key="input.field" class="filter-item">
+        <span>{{ input.label }}</span>
+        <input
+          v-if="input.type === 'checkbox'"
+          v-model="actionValues[input.field]"
+          type="checkbox"
+          :data-testid="`action-value-${input.field}`"
+        />
+        <input v-else v-model="actionValues[input.field]" :data-testid="`action-value-${input.field}`" />
+      </label>
+      <span class="hint">动作会把这些值一并提交给后端；留空表示沿用已有空窗单。</span>
+    </form>
+
     <div class="table-scroll"><table class="data-table">
       <thead>
         <tr>
           <th v-for="column in meta.fields" :key="column">{{ column }}</th>
+          <th v-for="column in meta.derived ?? []" :key="`derived-${column}`">{{ column }}</th>
           <th>当前状态</th>
           <th>可执行动作</th>
         </tr>
       </thead>
       <tbody>
         <tr v-for="row in rows" :key="String(row.id)" :data-testid="`row-${row.id}`" :data-status="String(row.status)">
-          <td v-for="column in meta.fields" :key="column">{{ row[column] ?? '—' }}</td>
+          <td v-for="column in meta.fields" :key="column">{{ display(row[column]) }}</td>
+          <td v-for="column in meta.derived ?? []" :key="`derived-${column}`">{{ display(row[column]) }}</td>
           <td>{{ row.status }}</td>
           <td class="row-actions">
             <button
@@ -60,15 +77,47 @@
             >
               {{ action }}
             </button>
+            <button
+              v-if="meta.key === 'threat_assessment'"
+              class="link"
+              type="button"
+              :data-testid="`trend-gap-${row.id}`"
+              @click="openTrendGap(row)"
+            >
+              趋势空窗单
+            </button>
           </td>
         </tr>
         <tr v-if="!rows.length">
-          <td :colspan="meta.fields.length + 2" class="empty-state">
+          <td :colspan="meta.fields.length + (meta.derived?.length ?? 0) + 2" class="empty-state">
             暂无{{ meta.name }}数据，可先登记{{ meta.entity }}
           </td>
         </tr>
       </tbody>
     </table></div>
+
+    <div v-if="trendGap" class="trend-panel" data-testid="trend-gap-panel">
+      <header class="trend-panel-head">
+        <h3>趋势资料空窗单 · 评估报告 {{ trendGap.entry_id }}</h3>
+        <button class="btn ghost" type="button" @click="trendGap = null">收起</button>
+      </header>
+      <p class="trend-message" data-testid="trend-gap-message">{{ trendGap.message }}</p>
+      <p class="status-legend">
+        <span>空窗单：{{ trendGap.sheet?.id ?? '—' }}</span>
+        <span>状态：{{ trendGap.sheet_status ?? '—' }}</span>
+        <span>签发路径：{{ trendGap.issuance_path }}</span>
+        <span>可继续签发：{{ trendGap.can_issue ? '是' : '否' }}</span>
+      </p>
+      <p v-if="trendGap.changes?.length" class="error-text" data-testid="trend-gap-changes">
+        补报后变化：{{ trendGap.changes.join('；') }}
+      </p>
+      <ul class="next-actions">
+        <li v-for="item in trendGap.next_actions" :key="item.action" :data-testid="`next-action-${item.action}`">
+          <strong>{{ item.action }}</strong>
+          <span>{{ item.description }}（{{ item.method }} {{ item.path }}）</span>
+        </li>
+      </ul>
+    </div>
 
     <div v-if="showCreate" class="modal-backdrop" data-testid="create-modal">
       <form class="modal" @submit.prevent="submitCreate">
@@ -100,10 +149,11 @@ import {
   createEntry,
   downloadEntries,
   listEntries,
+  loadAssessmentTrendGap,
   moduleMeta,
   runAction as applyAction,
 } from '@/api/backend-service'
-import type { EntryRow } from '@/data/types'
+import type { EntryRow, TrendGapView } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
 const meta = moduleMeta(props.moduleKey)
@@ -115,6 +165,8 @@ const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+const actionValues = ref<Record<string, string | boolean>>({})
+const trendGap = ref<TrendGapView | null>(null)
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
   { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
@@ -165,14 +217,49 @@ async function submitCreate() {
   }
 }
 
+function display(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '—'
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => (typeof item === 'object' && item ? `${item.周期 ?? ''}${item.结果 ?? ''}` : String(item)))
+      .join('、')
+  }
+  if (typeof value === 'object') return JSON.stringify(value)
+  return String(value)
+}
+
+function actionPayload(): Record<string, unknown> {
+  const payload: Record<string, unknown> = {}
+  for (const [field, value] of Object.entries(actionValues.value)) {
+    if (typeof value === 'boolean') {
+      if (value) payload[field] = true
+    } else if (value.trim()) {
+      payload[field] = value.trim()
+    }
+  }
+  return payload
+}
+
 async function runAction(action: string, row: EntryRow) {
   errorMessage.value = ''
   try {
-    const result = await applyAction(meta.key, Number(row.id), action)
+    const result = await applyAction(meta.key, Number(row.id), action, actionPayload())
     if (!result.ok) throw new Error(result.message)
     await reload()
+    if (meta.key === 'threat_assessment') {
+      trendGap.value = await loadAssessmentTrendGap(Number(row.id))
+    }
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '操作失败'
+  }
+}
+
+async function openTrendGap(row: EntryRow) {
+  errorMessage.value = ''
+  try {
+    trendGap.value = await loadAssessmentTrendGap(Number(row.id))
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '趋势资料空窗单读取失败'
   }
 }
 

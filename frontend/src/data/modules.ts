@@ -73,6 +73,7 @@ export const MODULES: ModuleMeta[] = [
     hold: null,
     actionTargets: {"执行普查": "已普查", "确认结果": "已确认", "申请重查": "需重查"},
     metrics: ["普查总数", "已确认普查", "待普查区域"],
+    derived: ["目击数量"],
   },
   {
     key: "migration_track",
@@ -121,6 +122,11 @@ export const MODULES: ModuleMeta[] = [
     hold: null,
     actionTargets: {"提交日志": "已填写", "审阅通过": "已审阅", "标记跟进": "需跟进"},
     metrics: ["巡护总数", "已审阅日志", "待填写日志"],
+    derived: ["趋势依据", "趋势判定"],
+    actionInputs: [
+      { field: "查证开始", label: "实际采用的查证开始（YYYY-MM-DD）" },
+      { field: "查证结束", label: "实际采用的查证结束（YYYY-MM-DD）" },
+    ],
   },
   {
     key: "photo_archive",
@@ -157,6 +163,11 @@ export const MODULES: ModuleMeta[] = [
     hold: null,
     actionTargets: {"开始评估": "评估中", "签发报告": "已签发", "申请更新": "需更新"},
     metrics: ["评估总数", "已签发评估", "待评估对象"],
+    derived: ["趋势资料空窗单", "趋势依据", "趋势判定", "资料不足"],
+    actionInputs: [
+      { field: "资料不足", label: "按资料不足签发（需已关联空窗单）", type: "checkbox" },
+      { field: "空窗单id", label: "趋势资料空窗单编号（可选）" },
+    ],
   },
   {
     key: "equipment_mgmt",

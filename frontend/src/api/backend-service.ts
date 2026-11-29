@@ -38,11 +38,30 @@ export async function runAction(
   key: string,
   id: number,
   action: string,
+  values: Record<string, unknown> = {},
 ): Promise<ActionResult> {
   const response = await request(`/api/${key}/${id}/actions`, {
     method: 'POST',
-    body: JSON.stringify({ action }),
+    body: JSON.stringify({ action, values }),
   })
+  return await response.json()
+}
+
+export async function createTrendGaps(
+  values: Record<string, unknown>,
+): Promise<{ ok: boolean; message: string; sheet?: Record<string, unknown> }> {
+  const response = await request('/api/population_census/trend-gaps', {
+    method: 'POST',
+    body: JSON.stringify({ values }),
+  })
+  return await response.json()
+}
+
+export async function loadAssessmentTrendGap(
+  id: number,
+): Promise<import('@/data/types').TrendGapView> {
+  const response = await request(`/api/threat_assessment/${id}/trend-gap`)
+  if (!response.ok) throw new Error('趋势资料空窗单读取失败')
   return await response.json()
 }
 

@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
-from app.schemas import ActionPayload, ActionResult, EntryPayload, PageResult
+from app.schemas import ActionPayload, ActionResult, EntryPayload, PageResult, TrendGapPayload
 from app.services import service_for
 
 router = APIRouter(prefix="/api", tags=["业务资源"])
@@ -94,5 +94,30 @@ def create_entry(module: str, payload: EntryPayload) -> ActionResult:
 @router.post("/{module}/{entry_id}/actions", response_model=ActionResult)
 def run_action(module: str, entry_id: int, payload: ActionPayload) -> ActionResult:
     service = require_service(module)
-    entry, message = service.run_action(entry_id, payload.action.strip())
+    entry, message = service.run_action(entry_id, payload.action.strip(), payload.values)
     return ActionResult(ok=entry is not None, message=message, entry=entry)
+
+
+# 趋势资料空窗单是种群普查的派生资料，挂在普查模块下，避免与 /{module}/{entry_id} 抢路由。
+@router.post("/population_census/trend-gaps", response_model=dict)
+def create_trend_gap(payload: TrendGapPayload) -> dict[str, Any]:
+    service = require_service("population_census")
+    return service.trend_gaps(payload.values)
+
+
+@router.get("/population_census/trend-gaps/{sheet_id}", response_model=dict)
+def get_trend_gap(sheet_id: int) -> dict[str, Any]:
+    service = require_service("population_census")
+    sheet = service.trend_gap_sheet(sheet_id)
+    if sheet is None:
+        raise HTTPException(status_code=404, detail=f"趋势资料空窗单 {sheet_id} 不存在或已归档")
+    return sheet
+
+
+@router.get("/threat_assessment/{entry_id}/trend-gap", response_model=dict)
+def get_assessment_trend_gap(entry_id: int) -> dict[str, Any]:
+    service = require_service("threat_assessment")
+    view = service.trend_gap_view(entry_id)
+    if view is None:
+        raise HTTPException(status_code=404, detail=f"评估报告 {entry_id} 不存在或已归档")
+    return view
